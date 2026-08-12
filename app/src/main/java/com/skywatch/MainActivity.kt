@@ -6,13 +6,36 @@ import androidx.activity.ComponentActivity
 import com.skywatch.databinding.ActivityMainBinding
 import com.skywatch.model.PlaneUiModel
 
+import android.Manifest
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import com.skywatch.data.location.LocationProvider
+
 class MainActivity : ComponentActivity() {
 
-    lateinit var binding: ActivityMainBinding
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var locationProvider: LocationProvider
+
+    // Register permission request launcher
+    private val locationPermissionRequest = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val fineGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] ?: false
+        val coarseGranted = permissions[Manifest.permission.ACCESS_COARSE_LOCATION] ?: false
+        if (fineGranted || coarseGranted) {
+            fetchDeviceLocation()
+        } else {
+            binding.tvStatus.text = "Permission Denied. Cannot track location."
+            Toast.makeText(this, "Permissions needed to scan flights.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        locationProvider = LocationProvider(this)
 
         // Mock fake planes to test RadarView rendering (Step 3)
         val fakePlanes = listOf(
@@ -43,6 +66,34 @@ class MainActivity : ComponentActivity() {
         )
 
         binding.radarView.setPlanes(fakePlanes)
-        binding.tvStatus.text = "${fakePlanes.size} flights overhead (Mock)"
+
+        // Check and fetch location
+        if (locationProvider.hasLocationPermission()) {
+            fetchDeviceLocation()
+        } else {
+            binding.tvStatus.text = "Requesting location permission..."
+            locationPermissionRequest.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
+
+    private fun fetchDeviceLocation() {
+        binding.tvStatus.text = "Fetching location..."
+        locationProvider.getLastLocation(
+            onLocationResult = { latitude, longitude ->
+                binding.tvStatus.text = String.format(
+                    "Location: %.4f, %.4f | 3 planes (Mock)",
+                    latitude,
+                    longitude
+                )
+            },
+            onFailure = { error ->
+                binding.tvStatus.text = "Error getting location: ${error.message}"
+            }
+        )
     }
 }

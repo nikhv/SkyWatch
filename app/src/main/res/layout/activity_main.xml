@@ -16,8 +16,10 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="16dp"
+        android:textAlignment="center"
         android:textColor="@color/status_text"
         android:textSize="12sp"
+        android:layout_marginHorizontal="30dp"
         android:textStyle="normal" />
 
 </FrameLayout>
