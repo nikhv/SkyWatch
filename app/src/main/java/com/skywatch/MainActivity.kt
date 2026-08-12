@@ -10,11 +10,15 @@ import android.Manifest
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import com.skywatch.data.location.LocationProvider
+import androidx.activity.viewModels
+import com.skywatch.model.UiState
+import com.skywatch.viewmodel.FlightViewModel
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var locationProvider: LocationProvider
+    private val viewModel: FlightViewModel by viewModels()
 
     // Register permission request launcher
     private val locationPermissionRequest = registerForActivityResult(
@@ -23,7 +27,7 @@ class MainActivity : ComponentActivity() {
         val fineGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] ?: false
         val coarseGranted = permissions[Manifest.permission.ACCESS_COARSE_LOCATION] ?: false
         if (fineGranted || coarseGranted) {
-            fetchDeviceLocation()
+            viewModel.startPeriodicRefresh()
         } else {
             binding.tvStatus.text = "Permission Denied. Cannot track location."
             Toast.makeText(this, "Permissions needed to scan flights.", Toast.LENGTH_SHORT).show()
@@ -37,39 +41,29 @@ class MainActivity : ComponentActivity() {
 
         locationProvider = LocationProvider(this)
 
-        // Mock fake planes to test RadarView rendering (Step 3)
-        val fakePlanes = listOf(
-            PlaneUiModel(
-                id = "1",
-                callsign = "AI302",
-                xOffset = 0.2f,     // Top right quadrant
-                yOffset = -0.3f,
-                headingDeg = 45f,   // Heading North-East
-                altitudeKm = 3.5f   // Low altitude -> Yellow
-            ),
-            PlaneUiModel(
-                id = "2",
-                callsign = "LH450",
-                xOffset = -0.5f,    // Bottom left quadrant
-                yOffset = 0.4f,
-                headingDeg = 220f,  // Heading South-West
-                altitudeKm = 8.2f   // Medium altitude -> Cyan
-            ),
-            PlaneUiModel(
-                id = "3",
-                callsign = "UA901",
-                xOffset = 0.7f,     // Far right outer circle
-                yOffset = 0.6f,
-                headingDeg = 270f,  // Heading West
-                altitudeKm = 11.5f  // High altitude -> White-gray
-            )
-        )
+        // Observe plane coordinates list
+        viewModel.planes.observe(this) { planes ->
+            binding.radarView.setPlanes(planes)
+        }
 
-        binding.radarView.setPlanes(fakePlanes)
+        // Observe UI loading/success/error state
+        viewModel.uiState.observe(this) { state ->
+            when (state) {
+                is UiState.Loading -> {
+                    binding.tvStatus.text = "Scanning skies..."
+                }
+                is UiState.Success -> {
+                    binding.tvStatus.text = "${state.count} flights overhead"
+                }
+                is UiState.Error -> {
+                    binding.tvStatus.text = "Error: ${state.message}"
+                }
+            }
+        }
 
-        // Check and fetch location
+        // Check permissions and begin tracking
         if (locationProvider.hasLocationPermission()) {
-            fetchDeviceLocation()
+            viewModel.startPeriodicRefresh()
         } else {
             binding.tvStatus.text = "Requesting location permission..."
             locationPermissionRequest.launch(
@@ -81,19 +75,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun fetchDeviceLocation() {
-        binding.tvStatus.text = "Fetching location..."
-        locationProvider.getLastLocation(
-            onLocationResult = { latitude, longitude ->
-                binding.tvStatus.text = String.format(
-                    "Location: %.4f, %.4f | 3 planes (Mock)",
-                    latitude,
-                    longitude
-                )
-            },
-            onFailure = { error ->
-                binding.tvStatus.text = "Error getting location: ${error.message}"
-            }
-        )
+    override fun onResume() {
+        super.onResume()
+        if (locationProvider.hasLocationPermission()) {
+            viewModel.startPeriodicRefresh()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        viewModel.stopPeriodicRefresh() // Conserve battery when app is off-screen
     }
 }
