@@ -12,6 +12,7 @@
     <uses-feature android:name="android.hardware.type.watch" />
 
     <application
+        android:name=".SkyWatchApplication"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"

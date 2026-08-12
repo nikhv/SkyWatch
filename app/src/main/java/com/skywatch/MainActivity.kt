@@ -14,6 +14,9 @@ import androidx.activity.viewModels
 import com.skywatch.model.UiState
 import com.skywatch.viewmodel.FlightViewModel
 
+import android.os.Build
+import com.skywatch.notification.NotificationHelper
+
 class MainActivity : ComponentActivity() {
 
     private lateinit var binding: ActivityMainBinding
@@ -21,7 +24,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: FlightViewModel by viewModels()
 
     // Register permission request launcher
-    private val locationPermissionRequest = registerForActivityResult(
+    private val permissionRequestLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val fineGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] ?: false
@@ -30,9 +33,11 @@ class MainActivity : ComponentActivity() {
             viewModel.startPeriodicRefresh()
         } else {
             binding.tvStatus.text = "Permission Denied. Cannot track location."
-            Toast.makeText(this, "Permissions needed to scan flights.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Location permissions needed to scan flights.", Toast.LENGTH_SHORT).show()
         }
     }
+
+    private var testNotificationFired = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,6 +49,17 @@ class MainActivity : ComponentActivity() {
         // Observe plane coordinates list
         viewModel.planes.observe(this) { planes ->
             binding.radarView.setPlanes(planes)
+            
+            // Step 9 Test: Trigger notification on first scan
+            if (!testNotificationFired) {
+                testNotificationFired = true
+                val displayPlanes = if (planes.isNotEmpty()) {
+                    planes
+                } else {
+                    listOf(PlaneUiModel("mock_test", "TEST99", 0.1f, -0.1f, 90f, 12.0f))
+                }
+                NotificationHelper.notifyNewPlanes(this, displayPlanes)
+            }
         }
 
         // Observe UI loading/success/error state
@@ -61,17 +77,43 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Check permissions and begin tracking
-        if (locationProvider.hasLocationPermission()) {
+        checkAndRequestPermissions()
+    }
+
+    private fun checkAndRequestPermissions() {
+        val hasFineLocation = androidx.core.content.ContextCompat.checkSelfPermission(
+            this, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+        val hasCoarseLocation = androidx.core.content.ContextCompat.checkSelfPermission(
+            this, Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+        val hasNotification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                this, Manifest.permission.POST_NOTIFICATIONS
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+
+        val locationGranted = hasFineLocation || hasCoarseLocation
+
+        if (locationGranted && hasNotification) {
+            // All necessary permissions are already granted
             viewModel.startPeriodicRefresh()
         } else {
-            binding.tvStatus.text = "Requesting location permission..."
-            locationPermissionRequest.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                )
-            )
+            // Request whatever is missing
+            val requestList = mutableListOf<String>()
+            if (!locationGranted) {
+                requestList.add(Manifest.permission.ACCESS_FINE_LOCATION)
+                requestList.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+            if (!hasNotification && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                requestList.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            binding.tvStatus.text = "Requesting permissions..."
+            permissionRequestLauncher.launch(requestList.toTypedArray())
         }
     }
 
