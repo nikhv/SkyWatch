@@ -18,6 +18,9 @@
         android:theme="@android:style/Theme.DeviceDefault">
 
         <!-- Main Radar Activity -->
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true">
